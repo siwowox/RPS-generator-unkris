@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Generator RPS dengan AI</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1d2430;--mu:#5d6778;--ac:#1f5eff;--bd:#d9dee7;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12161d;--card:#1b212b;--tx:#e8ecf2;--mu:#98a3b5;--ac:#6d98ff;--bd:#2d3644;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12161d;--card:#1b212b;--tx:#e8ecf2;--mu:#98a3b5;--ac:#6d98ff;--bd:#2d3644;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:20px 14px 60px}
+h1{font-size:22px;margin:0 0 4px}.sub{color:var(--mu);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+label{display:block;font-size:13px;color:var(--mu);margin-bottom:3px}
+input,select,textarea{width:100%;padding:9px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit}
+textarea{min-height:70px;resize:vertical}
+.full{grid-column:1/-1}
+button{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:10px 18px;font:inherit;font-weight:600;cursor:pointer}
+button.sec{background:transparent;color:var(--ac);border:1px solid var(--ac)}
+button:disabled{opacity:.5;cursor:wait}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px}
+#status{color:var(--mu);font-size:14px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th,td{border:1px solid var(--bd);padding:6px 8px;vertical-align:top;text-align:left}
+th{background:var(--bg)}
+h2{font-size:16px;margin:18px 0 6px}
+td[contenteditable]:focus{outline:2px solid var(--ac)}
+.hint{font-size:12px;color:var(--mu)}
+</style>
+</head>
+<body>
+<main>
+<h1>Generator RPS Perkuliahan</h1>
+<p class="sub">Isi data mata kuliah, lalu AI menyusun Rencana Pembelajaran Semester (CPL, CPMK, Sub-CPMK, rencana 16 pertemuan, penilaian, referensi).</p>
+
+<div class="card">
+<div class="grid">
+<div><label>Nama mata kuliah</label><input id="mk" placeholder="mis. Basis Data"></div>
+<div><label>Kode MK</label><input id="kode" placeholder="mis. IF2103"></div>
+<div><label>SKS</label><input id="sks" type="number" value="3" min="1" max="6"></div>
+<div><label>Semester</label><input id="smt" type="number" value="3" min="1" max="14"></div>
+<div><label>Program studi</label><input id="prodi" placeholder="mis. Teknik Informatika"></div>
+<div><label>Dosen pengampu</label><input id="dosen" placeholder="Nama dosen"></div>
+<div><label>Jumlah pertemuan</label><select id="jml"><option>16</option><option>14</option></select></div>
+<div><label>Metode utama</label><select id="metode"><option>Case-based learning</option><option>Project-based learning</option><option>Problem-based learning</option><option>Ceramah interaktif + diskusi</option></select></div>
+<div class="full"><label>Deskripsi singkat / topik yang ingin dicakup (opsional)</label><textarea id="topik" placeholder="mis. ERD, normalisasi, SQL, transaksi, NoSQL"></textarea></div>
+<div class="full"><label>CPL prodi yang dibebankan (opsional, jika kosong AI mengusulkan)</label><textarea id="cpl" placeholder="mis. CPL-3: Mampu merancang solusi komputasi..."></textarea></div>
+</div>
+<div class="row"><button id="go">Susun RPS dengan AI</button><span id="status"></span></div>
+</div>
+
+<div id="out" hidden>
+<div class="row" style="margin:0 0 10px">
+<button class="sec" id="dl">Unduh (.html, buka di Word)</button>
+<button class="sec" id="cp">Salin teks</button>
+<span class="hint">Sel tabel bisa diedit langsung sebelum diunduh.</span>
+</div>
+<div class="card scroll" id="doc"></div>
+</div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let sample = null, downloads = null;
+(async () => {
+  try { sample = await claude.use('sample'); } catch (e) {}
+  try { downloads = await claude.use('downloads'); } catch (e) {}
+  if (!downloads) $('dl').hidden = true;
+})();
+
+const val = id => $(id).value.trim();
+
+function buildPrompt() {
+  return `Kamu adalah ahli kurikulum perguruan tinggi di Indonesia (SN-Dikti, OBE/KKNI, Kampus Merdeka).
+Susun RPS (Rencana Pembelajaran Semester) dalam bahasa Indonesia untuk:
+Mata kuliah: ${val('mk')} (${val('kode') || '-'}), ${val('sks')} SKS, semester ${val('smt')}, prodi ${val('prodi') || '-'}.
+Jumlah pertemuan: ${val('jml')} (pertemuan ke-8 = UTS, terakhir = UAS). Metode utama: ${val('metode')}.
+Topik: ${val('topik') || 'tentukan sendiri sesuai kelaziman mata kuliah'}.
+CPL: ${val('cpl') || 'usulkan 2-3 CPL yang relevan'}.
+Balas HANYA JSON valid tanpa markdown dengan bentuk:
+{"deskripsi":"...","cpl":["CPL-1: ..."],"cpmk":["CPMK-1: ..."],
+"pertemuan":[{"ke":1,"subcpmk":"...","materi":"...","metode":"...","waktu":"mis. 3x50 menit","pengalaman":"...","indikator":"...","penilaian":"...","bobot":5}],
+"penilaian":[{"komponen":"Tugas","bobot":20}],
+"referensi":["Penulis. Tahun. Judul. Penerbit."]}
+Aturan: kalimat CPMK/Sub-CPMK memakai kata kerja operasional (Bloom) dan terukur; total bobot penilaian 100; referensi nyata dan umum dikenal, jangan mengarang.`;
+}
+
+function render(d) {
+  const li = a => '<ul>' + (a || []).map(x => `<li contenteditable>${esc(x)}</li>`).join('') + '</ul>';
+  const rows = (d.pertemuan || []).map(p => `<tr><td>${esc(p.ke)}</td><td contenteditable>${esc(p.subcpmk)}</td><td contenteditable>${esc(p.materi)}</td><td contenteditable>${esc(p.metode)}</td><td contenteditable>${esc(p.waktu)}</td><td contenteditable>${esc(p.pengalaman)}</td><td contenteditable>${esc(p.indikator)}</td><td contenteditable>${esc(p.penilaian)}</td><td contenteditable>${esc(p.bobot)}</td></tr>`).join('');
+  const nil = (d.penilaian || []).map(n => `<tr><td contenteditable>${esc(n.komponen)}</td><td contenteditable>${esc(n.bobot)}%</td></tr>`).join('');
+  $('doc').innerHTML = `
+  <h1 style="text-align:center">RENCANA PEMBELAJARAN SEMESTER (RPS)</h1>
+  <table><tr><th>Mata kuliah</th><td>${esc(val('mk'))}</td><th>Kode</th><td>${esc(val('kode'))}</td></tr>
+  <tr><th>SKS / Semester</th><td>${esc(val('sks'))} SKS / ${esc(val('smt'))}</td><th>Program studi</th><td>${esc(val('prodi'))}</td></tr>
+  <tr><th>Dosen pengampu</th><td colspan="3">${esc(val('dosen'))}</td></tr></table>
+  <h2>Deskripsi Mata Kuliah</h2><p contenteditable>${esc(d.deskripsi)}</p>
+  <h2>Capaian Pembelajaran Lulusan (CPL)</h2>${li(d.cpl)}
+  <h2>Capaian Pembelajaran Mata Kuliah (CPMK)</h2>${li(d.cpmk)}
+  <h2>Rencana Pembelajaran Mingguan</h2>
+  <table><tr><th>Ke</th><th>Sub-CPMK</th><th>Materi</th><th>Metode</th><th>Waktu</th><th>Pengalaman belajar</th><th>Indikator</th><th>Penilaian</th><th>Bobot (%)</th></tr>${rows}</table>
+  <h2>Komponen Penilaian</h2><table><tr><th>Komponen</th><th>Bobot</th></tr>${nil}</table>
+  <h2>Referensi</h2>${li(d.referensi)}
+  <p class="hint">Catatan: draf dari AI. Periksa kesesuaian CPL prodi dan keaslian referensi sebelum disahkan.</p>`;
+  $('out').hidden = false;
+  $('out').scrollIntoView({behavior: 'smooth'});
+}
+
+$('go').onclick = async () => {
+  if (!val('mk')) { $('status').textContent = 'Isi nama mata kuliah dulu.'; return; }
+  if (!sample) { $('status').textContent = 'Fitur AI tidak tersedia di tampilan ini. Buka artifact di claude.ai.'; return; }
+  $('go').disabled = true; $('status').textContent = 'AI sedang menyusun RPS… (±30–60 detik)';
+  try {
+    const d = await sample.json(buildPrompt(), {modelTier: 'default', cache: false});
+    render(d); $('status').textContent = 'Selesai.';
+  } catch (e) {
+    $('status').textContent = e.code === 'not_granted' ? 'Izin AI ditolak.' : 'Gagal: ' + (e.message || 'coba lagi.');
+  } finally { $('go').disabled = false; }
+};
+
+$('dl').onclick = async () => {
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>RPS</title><style>body{font-family:Arial;font-size:11pt}table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:4px;vertical-align:top}</style></head><body>${$('doc').innerHTML.replace(/ contenteditable/g, '')}</body></html>`;
+  try { await downloads.save({filename: 'RPS-' + (val('kode') || 'matakuliah') + '.html', data: html}); }
+  catch (e) { $('status').textContent = 'Unduhan tidak jadi disimpan.'; }
+};
+
+$('cp').onclick = async () => {
+  try { await navigator.clipboard.writeText($('doc').innerText); $('status').textContent = 'Teks disalin.'; }
+  catch (e) { $('status').textContent = 'Salin gagal; blok teks lalu salin manual.'; }
+};
+</script>
+</body>
+</html>
